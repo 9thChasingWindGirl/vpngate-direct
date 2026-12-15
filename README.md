@@ -1,0 +1,61 @@
+# vpngate-direct
+
+从 VPN Gate 主站自动抓取并整理主机列表，托管在 GitHub；本地工具从 GitHub 读取列表，测试哪些主机可以**直连**（不依赖本地能访问主站）。
+
+## 背景
+
+VPN Gate 主站在国内常被墙，本地客户端拉不到最新列表，容易连到已下线节点。本项目把"拉列表"放到 GitHub Actions（境外服务器）执行，列表作为 JSON 托管在仓库里；本地只需访问 GitHub raw 即可拿到最新列表，再逐台实测直连可达性。
+
+## 文件
+
+- `hosts.json` — 自动生成的主机列表（由 Action 每 6 小时更新），包含 IP、真实端口、协议、国家、评分等。
+- `scripts/fetch_hosts.py` — Action 用：从主站/镜像拉 CSV，解析 OpenVPN base64 拿到真实端口，输出 `hosts.json`。
+- `scripts/probe.py` — 本地用：从 GitHub raw 读取 `hosts.json`，并发探测每台主机的直连连通率与 RTT。
+- `.github/workflows/update-hosts.yml` — 每 6 小时自动更新 `hosts.json` 并提交。
+
+## 本地使用
+
+需要 Python 3（仅标准库，无需 pip 安装）。
+
+```bash
+# 探测全部主机（默认从 GitHub raw 读列表）
+python scripts/probe.py
+
+# 只测前 30 台 / 只测日本 / 只测某 IP
+python scripts/probe.py --top 30
+python scripts/probe.py --country JP
+python scripts/probe.py --ip 223.131.48.244
+
+# 每台测 5 次，提高可信度
+python scripts/probe.py --top 20 --tries 5
+
+# 离线：用本地列表文件
+python scripts/probe.py --file hosts.json
+
+# 换数据源（fork 后改成自己的仓库）
+python scripts/probe.py --url https://raw.githubusercontent.com/<you>/vpngate-direct/main/hosts.json
+```
+
+输出示例：
+
+```
+IP              国       端口   协议    连通  RTT(ms)
+223.131.48.244  KR     1427   tcp     5/5  [101, 102, 100, 99, 103]
+...
+[结论] 全部连通的节点 3/45
+[推荐] 223.131.48.244:1427 (KR, tcp)
+```
+
+## 端口说明
+
+VPN Gate 节点的真实端口写在 CSV 的 OpenVPN base64 配置里（`remote IP 端口` + `proto`）。学术节点多用 443，个人节点多用 1000~2000 的随机高位端口。`fetch_hosts.py` 已自动解出，探测用的就是真实端口。
+
+## 注意事项
+
+- 探测只证明 `IP:端口` 链路可达（TCP connect 或 UDP 握手），**不等于 VPN 隧道握手成功**，最终需在客户端实际连接确认。
+- 列表来自公开的 VPN Gate 志愿者节点，来源不可控，请勿用于敏感账号。
+- 在未经批准的跨境 VPN 使用受限地区，请自行判断合规风险。本工具仅用于网络连通性诊断。
+
+## License
+
+MIT

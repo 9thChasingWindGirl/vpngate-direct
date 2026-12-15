@@ -1,0 +1,50 @@
+name: 更新 VPN Gate 主机列表
+
+on:
+  schedule:
+    # 每 6 小时更新一次（UTC）
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/fetch_hosts.py'
+      - '.github/workflows/update-hosts.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 拉取并整理主机列表
+        run: python scripts/fetch_hosts.py
+
+      - name: 校验产物
+        run: |
+          python - <<'PY'
+          import json
+          d = json.load(open('hosts.json', encoding='utf-8'))
+          assert d['count'] > 0, '主机列表为空'
+          print(f"共 {d['count']} 台，来源 {d['source']}")
+          PY
+
+      - name: 提交更新
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add hosts.json
+          if git diff --cached --quiet; then
+            echo "列表无变化，跳过提交"
+          else
+            git commit -m "chore: 更新 VPN Gate 主机列表 $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push
+          fi
