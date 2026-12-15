@@ -23,7 +23,6 @@ import socket
 import sys
 import time
 import urllib.request
-
 OWNER = "9thChasingWindGirl"
 REPO = "vpngate-direct"
 DEFAULT_URL = (
@@ -35,8 +34,10 @@ def load(url, path=None):
     if path:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
+    # 默认直连 raw.githubusercontent.com，避免继承环境中已失效的代理
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     req = urllib.request.Request(url, headers={"User-Agent": "VPNGate-Probe/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with opener.open(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
