@@ -32,6 +32,9 @@ python scripts/probe.py --top 20 --tries 5
 # 离线：用本地列表文件
 python scripts/probe.py --file hosts.json
 
+# raw CDN 有缓存延迟时，走 Contents API 读最新列表（推荐加此参数）
+python scripts/probe.py --api --top 20
+
 # 换数据源（fork 后改成自己的仓库）
 python scripts/probe.py --url https://raw.githubusercontent.com/<you>/vpngate-direct/main/hosts.json
 ```
@@ -53,6 +56,7 @@ VPN Gate 节点的真实端口写在 CSV 的 OpenVPN base64 配置里（`remote 
 ## 注意事项
 
 - 探测只证明 `IP:端口` 链路可达（TCP connect 或 UDP 握手），**不等于 VPN 隧道握手成功**，最终需在客户端实际连接确认。
+- GitHub raw 有 CDN 缓存，Action 更新后 raw 可能延迟几分钟才刷新。加 `--api` 走 Contents API 可立即读到最新列表。
 - 列表来自公开的 VPN Gate 志愿者节点，来源不可控，请勿用于敏感账号。
 - 在未经批准的跨境 VPN 使用受限地区，请自行判断合规风险。本工具仅用于网络连通性诊断。
 

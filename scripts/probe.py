@@ -16,6 +16,7 @@
   - 探测只证明 IP:端口 链路可达，不等于 VPN 隧道握手成功。
 """
 import argparse
+import base64
 import concurrent.futures
 import json
 import os
@@ -30,12 +31,31 @@ DEFAULT_URL = (
 )
 
 
-def load(url, path=None):
+API_URL = (
+    f"https://api.github.com/repos/{OWNER}/{REPO}/contents/hosts.json"
+)
+
+
+def load(url, path=None, use_api=False):
     if path:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    # 默认直连 raw.githubusercontent.com，避免继承环境中已失效的代理
+    # 默认直连，避免继承环境中已失效的代理
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    if use_api:
+        # 走 GitHub Contents API，base64 解码，绕过 raw CDN 缓存
+        req = urllib.request.Request(
+            API_URL,
+            headers={
+                "User-Agent": "VPNGate-Probe/1.0",
+                "Accept": "application/vnd.github+json",
+            },
+        )
+        with opener.open(req, timeout=30) as resp:
+            meta = json.loads(resp.read().decode("utf-8"))
+        return json.loads(
+            base64.b64decode(meta["content"]).decode("utf-8")
+        )
     req = urllib.request.Request(url, headers={"User-Agent": "VPNGate-Probe/1.0"})
     with opener.open(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -70,6 +90,7 @@ def main():
     ap = argparse.ArgumentParser(description="VPN Gate 主机直连探测（列表来自 GitHub）")
     ap.add_argument("--url", default=DEFAULT_URL, help="hosts.json 的 raw URL")
     ap.add_argument("--file", default=None, help="用本地 hosts.json 代替网络读取")
+    ap.add_argument("--api", action="store_true", help="走 GitHub Contents API 绕过 raw CDN 缓存")
     ap.add_argument("--top", type=int, default=None, help="只测前 N 台")
     ap.add_argument("--country", default=None, help="按国家短码过滤，如 JP/KR/HK")
     ap.add_argument("--ip", default=None, help="只测指定 IP")
@@ -78,7 +99,7 @@ def main():
     args = ap.parse_args()
 
     try:
-        data = load(args.url, args.file)
+        data = load(args.url, args.file, args.api)
     except Exception as e:
         print(f"[错误] 读取列表失败：{e}", file=sys.stderr)
         sys.exit(1)
