@@ -54,9 +54,9 @@ def parse(text):
         # 从 OpenVPN base64 解出真实端口/协议
         port, proto = 443, "tcp"
         try:
-            dec = base64.b64decode(row.get("OpenVPN_Config", "")).decode(
-                "utf-8", errors="replace"
-            )
+            dec = base64.b64decode(
+                row.get("OpenVPN_ConfigData_Base64", "")
+            ).decode("utf-8", errors="replace")
             m = re.search(r"^remote\s+\S+\s+(\d+)", dec, re.M)
             p = re.search(r"^proto\s+(\S+)", dec, re.M)
             if m:
