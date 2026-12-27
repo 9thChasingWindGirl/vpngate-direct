@@ -2,7 +2,8 @@
 """
 GitHub Action 用：从 VPN Gate 主站拉取服务器列表，整理成精简 JSON。
 
-产物 hosts.json 提交回仓库，供本地 probe.py 通过 GitHub raw 读取。
+产物 hosts.json 提交回仓库，供本地 probe.py 通过 GitHub raw 读取；
+同时把每台节点的 .ovpn 配置写入 ovpn/<IP>.ovpn，供 Windows 客户端直接下载导入。
 仅使用 Python 标准库。
 """
 import base64
@@ -21,6 +22,7 @@ MIRRORS = [
     "http://203.251.182.70:18326/api/iphone/",
 ]
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hosts.json")
+CONF_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ovpn")
 
 
 def fetch(url, timeout=40):
@@ -41,6 +43,7 @@ def parse(text):
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("*")]
     header = None
     hosts = []
+    configs = {}
     for line in lines:
         fields = next(__import__("csv").reader([line]))
         if header is None:
@@ -51,20 +54,23 @@ def parse(text):
         ip = row.get("IP", "")
         if not ip:
             continue
-        # 从 OpenVPN base64 解出真实端口/协议
+        # 从 OpenVPN base64 解出真实端口/协议，同时保留完整配置
         port, proto = 443, "tcp"
+        cfg = ""
         try:
-            dec = base64.b64decode(
+            cfg = base64.b64decode(
                 row.get("OpenVPN_ConfigData_Base64", "")
             ).decode("utf-8", errors="replace")
-            m = re.search(r"^remote\s+\S+\s+(\d+)", dec, re.M)
-            p = re.search(r"^proto\s+(\S+)", dec, re.M)
+            m = re.search(r"^remote\s+\S+\s+(\d+)", cfg, re.M)
+            p = re.search(r"^proto\s+(\S+)", cfg, re.M)
             if m:
                 port = int(m.group(1))
             if p:
                 proto = p.group(1)
         except Exception:
-            pass
+            cfg = ""
+        if "remote " in cfg:
+            configs[ip] = cfg
         try:
             score = int(row.get("Score") or 0)
         except ValueError:
@@ -92,7 +98,27 @@ def parse(text):
             }
         )
     hosts.sort(key=lambda h: h["score"], reverse=True)
-    return hosts
+    return hosts, configs
+
+
+def write_configs(configs, outdir):
+    """把每台主机的 .ovpn 配置写成独立文件，客户端可直接导入。"""
+    os.makedirs(outdir, exist_ok=True)
+    keep = {f"{ip}.ovpn" for ip in configs}
+    for name in os.listdir(outdir):
+        if name.endswith(".ovpn") and name not in keep:
+            os.remove(os.path.join(outdir, name))
+    changed = 0
+    for ip, cfg in configs.items():
+        path = os.path.join(outdir, f"{ip}.ovpn")
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8", newline="") as f:
+                if f.read() == cfg:
+                    continue
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(cfg)
+        changed += 1
+    return len(keep), changed
 
 
 def main():
@@ -110,7 +136,7 @@ def main():
         print("全部数据源失败:\n" + "\n".join(errors), file=sys.stderr)
         sys.exit(1)
 
-    hosts = parse(text)
+    hosts, configs = parse(text)
     result = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "source": source,
@@ -119,7 +145,9 @@ def main():
     }
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
+    total, changed = write_configs(configs, CONF_DIR)
     print(f"[完成] 来源 {source}，共 {len(hosts)} 台，写入 {OUT}")
+    print(f"[完成] .ovpn 配置 {total} 个（本次更新 {changed}），目录 {CONF_DIR}")
 
 
 if __name__ == "__main__":
